@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ------------------------------------------------------------
+    // GLOBAL HELPERS
+    // ------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ------------------------------------------------------------
+    // CONNECTIVITY TEST
+    // ------------------------------------------------------------
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // ------------------------------------------------------------
+    // USERS COLLECTION
+    // ------------------------------------------------------------
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.chatId is string && data.chatId.size() <= 64
+               && data.createdAt == request.time
+               && data.lastActive == request.time;
+      }
+
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming());
+      allow update: if isSignedIn() && request.auth.uid == userId 
+                    && incoming().lastActive == request.time
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['lastActive']);
+    }
+
+    // ------------------------------------------------------------
+    // FOLDERS COLLECTION
+    // ------------------------------------------------------------
+    match /folders/{folderId} {
+      function isValidFolder(data) {
+        return data.name is string && data.name.size() <= 255
+               && data.userId == request.auth.uid
+               && (data.parentId == null || isValidId(data.parentId))
+               && data.createdAt == request.time;
+      }
+
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidFolder(incoming());
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid 
+                    && incoming().name is string && incoming().name.size() <= 255
+                    && (incoming().parentId == null || isValidId(incoming().parentId))
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------
+    // FILES COLLECTION
+    // ------------------------------------------------------------
+    match /files/{fileId} {
+      function isValidFile(data) {
+        return data.name is string && data.name.size() <= 255
+               && data.userId == request.auth.uid
+               && data.createdAt == request.time;
+      }
+
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.isPublic == true);
+      allow create: if isSignedIn() && isValidFile(incoming());
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid 
+                    && incoming().diff(existing()).affectedKeys().hasAny(['name', 'folderId', 'isPublic', 'aiSummary'])
+                    && (incoming().folderId == null || isValidId(incoming().folderId));
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------
+    // DEFAULT DENY
+    // ------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

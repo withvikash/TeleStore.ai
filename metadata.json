@@ -1,0 +1,6 @@
+{
+  "name": "TeleStore AI",
+  "description": "A cloud storage application powered by Telegram Bot API with AI file analysis features.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
